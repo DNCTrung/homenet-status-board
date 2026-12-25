@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FastifyInstance } from 'fastify';
 import { AppDatabase } from '../src/db/index.js';
 import { buildApp } from '../src/app.js';
@@ -137,5 +137,25 @@ describe('Fastify REST API', () => {
     // Underlying DB value must remain the original secret
     const row = db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'app_settings'");
     expect(row?.value).toContain('123456:ABCDEF_SECRET_9876');
+  });
+
+  it('returns 502 with error details when POST /api/metrics/speedtest/run fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => new Response('forbidden', { status: 403 }))
+    );
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/metrics/speedtest/run',
+        headers: { 'x-admin-pin': '4321' },
+      });
+      expect(res.statusCode).toBe(502);
+      const body = res.json();
+      expect(body.error).toContain('403');
+      expect(body.run.status).toBe('error');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

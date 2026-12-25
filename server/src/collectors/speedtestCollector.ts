@@ -2,8 +2,16 @@ import { AppDatabase } from '../db/index.js';
 import { getSettings } from '../config.js';
 import { SpeedtestRun } from '../types.js';
 
-const CF_DOWN_BYTES = 15_000_000; // 15 MB — fast & accurate on home fiber without wasting quota
-const CF_UP_BYTES = 5_000_000; // 5 MB
+const CF_DOWN_CHUNK_BYTES = 10_000_000; // 10 MB standard Cloudflare chunk
+const CF_UP_CHUNK_BYTES = 5_000_000; // 5 MB standard Cloudflare chunk
+const CF_PARALLEL_STREAMS = 2;
+
+export const CF_SPEEDTEST_HEADERS: Record<string, string> = {
+  'User-Agent':
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  Referer: 'https://speed.cloudflare.com/',
+  Origin: 'https://speed.cloudflare.com',
+};
 
 export class SpeedtestCollector {
   private timer: NodeJS.Timeout | null = null;
@@ -55,10 +63,12 @@ export class SpeedtestCollector {
     for (let i = 0; i < 4; i++) {
       const start = performance.now();
       try {
-        const res = await fetch('https://speed.cloudflare.com/__down?bytes=0', {
+        const res = await fetch(`https://speed.cloudflare.com/__down?bytes=0&measId=${Date.now()}-${i}`, {
           cache: 'no-store',
+          headers: CF_SPEEDTEST_HEADERS,
           signal: AbortSignal.timeout(5000),
         });
+        if (!res.ok) continue;
         await res.arrayBuffer();
         const elapsed = performance.now() - start;
         if (i > 0) samples.push(elapsed); // discard first cold TLS handshake
@@ -91,32 +101,57 @@ export class SpeedtestCollector {
     try {
       const { pingMs, jitterMs } = await this.measureLatency();
 
-      // Download test
+      // Parallel Download test using standard Cloudflare chunk sizes & browser headers
       const downStart = performance.now();
-      const downRes = await fetch(`https://speed.cloudflare.com/__down?bytes=${CF_DOWN_BYTES}`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!downRes.ok) throw new Error(`Download HTTP ${downRes.status}`);
-      const downBuf = await downRes.arrayBuffer();
+      const downResults = await Promise.all(
+        Array.from({ length: CF_PARALLEL_STREAMS }, async (_, i) => {
+          const res = await fetch(
+            `https://speed.cloudflare.com/__down?bytes=${CF_DOWN_CHUNK_BYTES}&measId=${now}-${i}`,
+            {
+              cache: 'no-store',
+              headers: CF_SPEEDTEST_HEADERS,
+              signal: AbortSignal.timeout(30_000),
+            }
+          );
+          if (!res.ok) {
+            throw new Error(`Lỗi đo Download (HTTP ${res.status})`);
+          }
+          const buf = await res.arrayBuffer();
+          return {
+            bytes: buf.byteLength,
+            colo: res.headers.get('cf-ray')?.split('-')[1] ?? null,
+          };
+        })
+      );
       const downSec = Math.max(0.05, (performance.now() - downStart) / 1000);
-      const downloadMbps = Number(((downBuf.byteLength * 8) / downSec / 1_000_000).toFixed(2));
+      const totalDownBytes = downResults.reduce((sum, item) => sum + item.bytes, 0);
+      const downloadMbps = Number(((totalDownBytes * 8) / downSec / 1_000_000).toFixed(2));
 
-      // Upload test
-      const payload = new Uint8Array(CF_UP_BYTES);
+      // Parallel Upload test
+      const payload = new Uint8Array(CF_UP_CHUNK_BYTES);
       const upStart = performance.now();
-      const upRes = await fetch('https://speed.cloudflare.com/__up', {
-        method: 'POST',
-        body: payload,
-        headers: { 'Content-Type': 'application/octet-stream' },
-        signal: AbortSignal.timeout(30_000),
-      });
-      if (!upRes.ok) throw new Error(`Upload HTTP ${upRes.status}`);
-      await upRes.text();
+      await Promise.all(
+        Array.from({ length: CF_PARALLEL_STREAMS }, async () => {
+          const res = await fetch('https://speed.cloudflare.com/__up', {
+            method: 'POST',
+            body: payload,
+            headers: {
+              ...CF_SPEEDTEST_HEADERS,
+              'Content-Type': 'text/plain;charset=UTF-8',
+            },
+            signal: AbortSignal.timeout(30_000),
+          });
+          if (!res.ok) {
+            throw new Error(`Lỗi đo Upload (HTTP ${res.status})`);
+          }
+          await res.text();
+        })
+      );
       const upSec = Math.max(0.05, (performance.now() - upStart) / 1000);
-      const uploadMbps = Number(((payload.byteLength * 8) / upSec / 1_000_000).toFixed(2));
+      const totalUpBytes = CF_UP_CHUNK_BYTES * CF_PARALLEL_STREAMS;
+      const uploadMbps = Number(((totalUpBytes * 8) / upSec / 1_000_000).toFixed(2));
 
-      const serverColo = downRes.headers.get('cf-ray')?.split('-')[1] ?? 'Cloudflare';
+      const serverColo = downResults.find((r) => r.colo)?.colo ?? 'Cloudflare';
       const run: SpeedtestRun = {
         ts: now,
         download_mbps: downloadMbps,

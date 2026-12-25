@@ -9,7 +9,7 @@ import { ServicesPanel } from './components/ServicesPanel';
 import { LanDevicesPanel } from './components/LanDevicesPanel';
 import { AlertLogPanel } from './components/AlertLogPanel';
 import { SettingsModal } from './components/SettingsModal';
-import { ServiceType } from './types';
+import { ServiceType, SpeedtestRun } from './types';
 
 export default function App() {
   const {
@@ -30,13 +30,15 @@ export default function App() {
     setAdminPin,
     apiFetch,
     refreshAll,
+    addSpeedtestRun,
   } = useLiveStatus();
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [kioskMode, setKioskMode] = useState(false);
 
   const handleRunSpeedtest = async () => {
-    await apiFetch('/api/metrics/speedtest/run', { method: 'POST' });
+    const run = await apiFetch<SpeedtestRun>('/api/metrics/speedtest/run', { method: 'POST' });
+    addSpeedtestRun(run);
   };
 
   const handleScanNow = async () => {

@@ -121,6 +121,18 @@ export function useLiveStatus() {
     void loadInternetHistory(internetRange);
   }, [internetRange, loadInternetHistory]);
 
+  const addSpeedtestRun = useCallback((run: SpeedtestRun) => {
+    setSpeedtestRuns((prev) => {
+      const next = run.id !== undefined ? prev.filter((item) => item.id !== run.id) : prev;
+      return [run, ...next].slice(0, 15);
+    });
+    if (run.status === 'ok') {
+      setOverview((prev) =>
+        prev ? { ...prev, speedtest: { latest: run, isRunning: false } } : prev
+      );
+    }
+  }, []);
+
   // SSE realtime stream
   useEffect(() => {
     const es = new EventSource('/api/events');
@@ -170,12 +182,7 @@ export function useLiveStatus() {
     es.addEventListener('speedtest', (ev) => {
       try {
         const run = JSON.parse((ev as MessageEvent).data) as SpeedtestRun;
-        setSpeedtestRuns((prev) => [run, ...prev].slice(0, 15));
-        if (run.status === 'ok') {
-          setOverview((prev) =>
-            prev ? { ...prev, speedtest: { latest: run, isRunning: false } } : prev
-          );
-        }
+        addSpeedtestRun(run);
       } catch {
         // ignore
       }
@@ -225,7 +232,7 @@ export function useLiveStatus() {
       es.close();
       setSseConnected(false);
     };
-  }, []);
+  }, [addSpeedtestRun]);
 
   return {
     overview,
@@ -245,5 +252,6 @@ export function useLiveStatus() {
     setAdminPin,
     apiFetch,
     refreshAll,
+    addSpeedtestRun,
   };
 }

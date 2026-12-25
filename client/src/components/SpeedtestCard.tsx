@@ -15,6 +15,7 @@ export function SpeedtestCard({ runs, onRunSpeedtest }: Props) {
 
   const okRuns = runs.filter((r) => r.status === 'ok');
   const latest = okRuns[0] ?? null;
+  const latestError = runs[0]?.status === 'error' ? runs[0] : null;
   const chartData = [...okRuns]
     .slice(0, 8)
     .reverse()
@@ -66,9 +67,14 @@ export function SpeedtestCard({ runs, onRunSpeedtest }: Props) {
         </button>
       </div>
 
-      {err && (
+      {(err || latestError) && (
         <div className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-          {err}
+          {err || (
+            <>
+              Lần đo gần nhất thất bại ({formatRelativeTime(latestError!.ts)}):{' '}
+              <strong>{latestError!.error || 'Không rõ nguyên nhân'}</strong>
+            </>
+          )}
         </div>
       )}
 

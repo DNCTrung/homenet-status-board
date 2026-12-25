@@ -1,6 +1,6 @@
 {
   "name": "homenet-status-board",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "HomeNet Pulse - Status board theo dõi toàn diện mạng gia đình 24/7",
   "workspaces": [

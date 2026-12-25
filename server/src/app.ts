@@ -355,6 +355,9 @@ export async function buildApp(svc: AppServices, serveStatic = true): Promise<Fa
       return reply.code(409).send({ error: 'Đang chạy Speedtest, vui lòng đợi.' });
     }
     const run = await svc.speedtest.runOnce();
+    if (run.status === 'error') {
+      return reply.code(502).send({ error: run.error || 'Speedtest thất bại', run });
+    }
     return run;
   });
 

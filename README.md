@@ -67,7 +67,7 @@ Hoặc nếu muốn tự build từ mã nguồn local:
 docker compose up -d --build
 ```
 
-> Lưu ý: Bạn có thể ghim phiên bản cụ thể thay vì `:latest`, ví dụ `ghcr.io/dnctrung/homenet-status-board:v0.1.0`. Nếu GHCR lần đầu để package ở chế độ private, vào **GitHub → Packages → homenet-status-board → Package settings → Change visibility → Public**.
+> Lưu ý: Bạn có thể ghim phiên bản cụ thể thay vì `:latest`, ví dụ `ghcr.io/dnctrung/homenet-status-board:v0.1.1`. Nếu GHCR lần đầu để package ở chế độ private, vào **GitHub → Packages → homenet-status-board → Package settings → Change visibility → Public**.
 
 4. Truy cập từ điện thoại hoặc máy tính cùng mạng Wi-Fi:
 
