@@ -467,8 +467,35 @@ export function SettingsModal({
               {tab === 'snmp' && (
                 <div className="space-y-4">
                   <div className="rounded-xl border border-sky-500/25 bg-sky-950/20 p-3.5 text-xs text-sky-200 leading-relaxed">
-                    Mặc định hệ thống tự động dò <strong>UPnP IGD</strong> (Tầng 1) để đọc băng thông tổng mà không cần đăng nhập router.
-                    Chỉ cần bật <strong>SNMP v2c</strong> (Tầng 2) nếu modem nhà mạng tắt UPnP nhưng có hỗ trợ SNMP hoặc bạn dùng thêm router phụ (OpenWrt / MikroTik / ASUS).
+                    Ở chế độ <strong>Tự động</strong>, hệ thống chỉ nhận <strong>UPnP IGD</strong> nếu khớp đúng IP Gateway chính (bỏ qua các cục Mesh/AP phụ) rồi tự fallback sang <strong>NIC máy chủ (CasaOS / Linux)</strong> nếu modem chính tắt UPnP/SNMP.
+                  </div>
+
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2.5">
+                    <label className="text-xs font-medium text-slate-200">
+                      Chế độ chọn nguồn đo băng thông
+                    </label>
+                    <select
+                      value={settings.bandwidth?.mode ?? 'auto'}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          bandwidth: {
+                            mode: e.target.value as 'auto' | 'nic' | 'upnp_any',
+                          },
+                        })
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+                    >
+                      <option value="auto">
+                        Tự động (Khuyên dùng): SNMP → UPnP khớp Gateway chính → NIC máy chủ
+                      </option>
+                      <option value="nic">
+                        Chỉ đo card mạng máy chủ (NIC Linux / CasaOS)
+                      </option>
+                      <option value="upnp_any">
+                        Cho phép UPnP bất kỳ trong LAN (kể cả thiết bị khác IP Gateway)
+                      </option>
+                    </select>
                   </div>
 
                   <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 cursor-pointer">

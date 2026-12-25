@@ -30,9 +30,14 @@ async function main() {
     }
   );
 
-  const bandwidth = new BandwidthCollector(db, config.bandwidthIntervalSec, (state) => {
-    events.emit('bandwidth', state);
-  });
+  const bandwidth = new BandwidthCollector(
+    db,
+    config.bandwidthIntervalSec,
+    (state) => {
+      events.emit('bandwidth', state);
+    },
+    () => internet.getGatewayIp()
+  );
 
   const speedtest = new SpeedtestCollector(db, config.speedtestIntervalMin, (run) => {
     events.emit('speedtest', run);

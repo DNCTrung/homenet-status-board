@@ -164,6 +164,12 @@ export function BandwidthCard({ state, samples }: Props) {
           </div>
         )}
       </div>
+
+      {source === 'nic' && (
+        <p className="mt-2.5 text-[11px] text-amber-300/80">
+          Lưu ý: Đang hiển thị lưu lượng qua card mạng máy chủ (CasaOS/Linux). Để đo tổng lưu lượng toàn nhà qua NAT, hãy bật UPnP IGD hoặc SNMP v2c trên modem chính.
+        </p>
+      )}
     </div>
   );
 }

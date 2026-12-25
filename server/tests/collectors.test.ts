@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   bytesDeltaToMbps,
   calculateCounterDelta,
+  selectUpnpGateway,
+  type UpnpGatewayInfo,
 } from '../src/collectors/providers/upnpProvider.js';
 import {
   isUnicastLanMac,
@@ -129,5 +131,44 @@ Interface: 192.168.1.15 --- 0xc
 
   it('detects randomized private Wi-Fi MACs', () => {
     expect(lookupVendor('DE:AD:BE:EF:00:01')).toContain('MAC Ẩn danh');
+  });
+});
+
+describe('UPnP Gateway selection', () => {
+  const meshNode: UpnpGatewayInfo = {
+    location: 'http://192.168.1.16:52869/gatedesc.xml',
+    host: '192.168.1.16',
+    controlUrl: 'http://192.168.1.16:52869/upnp/control/WANCommonIFC1',
+    serviceType: 'urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1',
+    friendlyName: 'UPNP IGD',
+    manufacturer: 'ZTE',
+    modelName: 'ZXHN E1600',
+  };
+  const mainRouter: UpnpGatewayInfo = {
+    location: 'http://192.168.1.1:5000/rootDesc.xml',
+    host: '192.168.1.1',
+    controlUrl: 'http://192.168.1.1:5000/ctl/CmnIfCfg',
+    serviceType: 'urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1',
+    friendlyName: 'Viettel ONT',
+    manufacturer: 'Viettel',
+    modelName: 'ONT',
+  };
+
+  it('ignores non-gateway UPnP mesh node in strict auto mode', () => {
+    const res = selectUpnpGateway([meshNode], '192.168.1.1', false);
+    expect(res.selected).toBeNull();
+    expect(res.ignored).toEqual([meshNode]);
+  });
+
+  it('selects main gateway even when mesh node responds first', () => {
+    const res = selectUpnpGateway([meshNode, mainRouter], '192.168.1.1', false);
+    expect(res.selected?.host).toBe('192.168.1.1');
+    expect(res.ignored).toEqual([meshNode]);
+  });
+
+  it('allows non-gateway UPnP node when allowNonGateway is true', () => {
+    const res = selectUpnpGateway([meshNode], '192.168.1.1', true);
+    expect(res.selected?.host).toBe('192.168.1.16');
+    expect(res.ignored).toHaveLength(0);
   });
 });

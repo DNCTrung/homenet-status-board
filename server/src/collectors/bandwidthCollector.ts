@@ -1,7 +1,7 @@
 import { AppDatabase } from '../db/index.js';
 import { getSettings } from '../config.js';
 import { BandwidthSample, BandwidthState } from '../types.js';
-import { UpnpBandwidthProvider } from './providers/upnpProvider.js';
+import { formatUpnpDeviceName, UpnpBandwidthProvider } from './providers/upnpProvider.js';
 import { SnmpBandwidthProvider } from './providers/snmpProvider.js';
 import { NicBandwidthProvider } from './providers/nicProvider.js';
 
@@ -25,7 +25,8 @@ export class BandwidthCollector {
   constructor(
     private readonly db: AppDatabase,
     private readonly intervalSec: number,
-    private readonly onSample: (state: BandwidthState) => void
+    private readonly onSample: (state: BandwidthState) => void,
+    private readonly getGatewayIp: () => string | null = () => null
   ) {}
 
   public getState(): BandwidthState {
@@ -50,57 +51,86 @@ export class BandwidthCollector {
     this.isTicking = true;
     try {
       const settings = getSettings(this.db);
+      const mode = settings.bandwidth?.mode ?? 'auto';
+      const gatewayIp = this.getGatewayIp();
       const now = Date.now();
 
-      // Priority 1: SNMP if explicitly enabled by user
-      if (settings.snmp.enabled && settings.snmp.host.trim()) {
-        const res = await this.snmp.poll({
-          host: settings.snmp.host.trim(),
-          community: settings.snmp.community || 'public',
-          interfaceIndex: settings.snmp.interfaceIndex,
-        });
-        if (res) {
+      if (mode !== 'nic') {
+        // Priority 1: SNMP if explicitly enabled by user
+        if (settings.snmp.enabled && settings.snmp.host.trim()) {
+          const res = await this.snmp.poll({
+            host: settings.snmp.host.trim(),
+            community: settings.snmp.community || 'public',
+            interfaceIndex: settings.snmp.interfaceIndex,
+          });
+          if (res) {
+            this.updateSample(
+              {
+                ts: now,
+                rx_mbps: res.rxMbps,
+                tx_mbps: res.txMbps,
+                source: 'snmp',
+                link_down_mbps: null,
+                link_up_mbps: null,
+              },
+              'SNMP v2c (Router)',
+              `Đang đọc băng thông tổng từ ${settings.snmp.host} (${res.interfaceName}).`,
+              res.interfaceName,
+              null,
+              []
+            );
+            return;
+          }
+        }
+
+        // Priority 2: UPnP IGD (strictly matched to Default Gateway in 'auto' mode)
+        const upnpRes = await this.upnp.poll(gatewayIp, mode === 'upnp_any');
+        if (upnpRes) {
+          const ignored = this.upnp.getIgnoredGateways().map((g) => ({
+            ip: g.host,
+            name: formatUpnpDeviceName(g),
+          }));
+          const isMainGateway = !gatewayIp || upnpRes.host === gatewayIp;
           this.updateSample(
             {
               ts: now,
-              rx_mbps: res.rxMbps,
-              tx_mbps: res.txMbps,
-              source: 'snmp',
-              link_down_mbps: null,
-              link_up_mbps: null,
+              rx_mbps: upnpRes.rxMbps,
+              tx_mbps: upnpRes.txMbps,
+              source: 'upnp',
+              link_down_mbps: upnpRes.linkDownMbps,
+              link_up_mbps: upnpRes.linkUpMbps,
             },
-            'SNMP v2c (Router)',
-            `Đang đọc băng thông tổng từ ${settings.snmp.host} (${res.interfaceName}).`,
-            res.interfaceName,
-            null
+            isMainGateway ? `UPnP IGD (${upnpRes.host})` : `UPnP phụ (${upnpRes.host})`,
+            isMainGateway
+              ? `Đọc trực tiếp từ ${upnpRes.deviceName} (${upnpRes.host}) — không cần đăng nhập.`
+              : `Đang đọc từ thiết bị UPnP phụ ${upnpRes.deviceName} (${upnpRes.host}) — lưu lượng đi thẳng qua Gateway chính có thể không được tính.`,
+            upnpRes.deviceName,
+            null,
+            ignored
           );
           return;
         }
       }
 
-      // Priority 2: UPnP IGD (auto-discovered, zero router login needed)
-      const upnpRes = await this.upnp.poll();
-      if (upnpRes) {
-        this.updateSample(
-          {
-            ts: now,
-            rx_mbps: upnpRes.rxMbps,
-            tx_mbps: upnpRes.txMbps,
-            source: 'upnp',
-            link_down_mbps: upnpRes.linkDownMbps,
-            link_up_mbps: upnpRes.linkUpMbps,
-          },
-          'UPnP IGD (Router)',
-          `Đọc trực tiếp từ modem/router ${upnpRes.deviceName} — không cần đăng nhập.`,
-          upnpRes.deviceName,
-          null
-        );
-        return;
-      }
+      const ignoredDevices =
+        mode === 'nic'
+          ? []
+          : this.upnp.getIgnoredGateways().map((g) => ({
+              ip: g.host,
+              name: formatUpnpDeviceName(g),
+            }));
+      const ignoredText = ignoredDevices.map((d) => `${d.name} (${d.ip})`).join(', ');
 
-      // Priority 3: Local Linux host NIC fallback
+      // Priority 3 (or direct when mode === 'nic'): Local Linux host NIC fallback
       const nicRes = await this.nic.poll();
       if (nicRes) {
+        const detail =
+          mode === 'nic'
+            ? `Đang đo lưu lượng card mạng ${nicRes.interfaceName} của máy chủ (chế độ chỉ đo NIC).`
+            : ignoredDevices.length > 0
+              ? `Modem chính (${gatewayIp ?? 'gateway'}) đang tắt UPnP/SNMP — đã bỏ qua UPnP phụ ${ignoredText}. Đang đo lưu lượng card mạng ${nicRes.interfaceName} của máy chủ.`
+              : `Modem chính (${gatewayIp ?? 'gateway'}) không mở UPnP/SNMP. Đang đo lưu lượng card mạng ${nicRes.interfaceName} của máy chủ.`;
+
         this.updateSample(
           {
             ts: now,
@@ -110,15 +140,25 @@ export class BandwidthCollector {
             link_down_mbps: null,
             link_up_mbps: null,
           },
-          'NIC Máy chủ (Dự phòng)',
-          `Modem không mở UPnP/SNMP. Đang hiển thị lưu lượng card mạng ${nicRes.interfaceName} của host.`,
+          `NIC Máy chủ (${nicRes.interfaceName})`,
+          detail,
           nicRes.interfaceName,
-          null
+          null,
+          ignoredDevices
         );
         return;
       }
 
       // Windows dev machine or no readable source
+      const unavailableDetail =
+        process.platform === 'linux'
+          ? ignoredDevices.length > 0
+            ? `Modem chính (${gatewayIp ?? 'gateway'}) đang tắt UPnP/SNMP — đã bỏ qua UPnP phụ ${ignoredText}.`
+            : 'Modem nhà mạng đang tắt UPnP IGD và SNMP. Vào Cài đặt → Băng thông Router để cấu hình SNMP.'
+          : ignoredDevices.length > 0
+            ? `Modem chính (${gatewayIp ?? 'gateway'}) không mở UPnP/SNMP — đã bỏ qua UPnP phụ ${ignoredText} vì không phải Gateway chính.`
+            : 'Router không phản hồi UPnP IGD (chế độ dev Windows không đọc /proc/net/dev). Chạy `npm run probe-router` để kiểm tra chi tiết.';
+
       this.state = {
         current: {
           ts: now,
@@ -130,12 +170,10 @@ export class BandwidthCollector {
         },
         source: 'unavailable',
         sourceLabel: 'Chưa có nguồn đo tổng',
-        sourceDetail:
-          process.platform === 'linux'
-            ? 'Modem nhà mạng đang tắt UPnP IGD và SNMP. Vào Cài đặt → Băng thông Router để cấu hình SNMP.'
-            : 'Router không phản hồi UPnP IGD (chế độ dev Windows không đọc /proc/net/dev). Chạy `npm run probe-router` để kiểm tra chi tiết.',
+        sourceDetail: unavailableDetail,
         interfaceName: null,
         lastError: settings.snmp.enabled ? 'SNMP không phản hồi' : null,
+        ignoredUpnpDevices: ignoredDevices,
       };
       this.onSample(this.state);
     } finally {
@@ -148,7 +186,8 @@ export class BandwidthCollector {
     sourceLabel: string,
     sourceDetail: string,
     interfaceName: string | null,
-    lastError: string | null
+    lastError: string | null,
+    ignoredUpnpDevices: Array<{ ip: string; name: string }>
   ): void {
     this.state = {
       current: sample,
@@ -157,6 +196,7 @@ export class BandwidthCollector {
       sourceDetail,
       interfaceName,
       lastError,
+      ignoredUpnpDevices,
     };
 
     // Persist to DB at most every 9 seconds to keep SQLite small while streaming every 3s via SSE

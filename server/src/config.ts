@@ -54,6 +54,7 @@ function deepMergeSettings(base: AppSettings, partial: Partial<AppSettings>): Ap
       discord: { ...base.channels.discord, ...(partial.channels?.discord ?? {}) },
       email: { ...base.channels.email, ...(partial.channels?.email ?? {}) },
     },
+    bandwidth: { ...base.bandwidth, ...(partial.bandwidth ?? {}) },
     snmp: { ...base.snmp, ...(partial.snmp ?? {}) },
     speedtest: { ...base.speedtest, ...(partial.speedtest ?? {}) },
   };

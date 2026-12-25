@@ -3,9 +3,12 @@ import { URL } from 'node:url';
 
 export interface UpnpGatewayInfo {
   location: string;
+  host: string;
   controlUrl: string;
   serviceType: string;
   friendlyName: string | null;
+  manufacturer: string | null;
+  modelName: string | null;
 }
 
 export interface UpnpByteCounters {
@@ -53,6 +56,40 @@ export function bytesDeltaToMbps(deltaBytes: number, elapsedSec: number): number
   return Number((bps / 1_000_000).toFixed(3));
 }
 
+export function formatUpnpDeviceName(info: UpnpGatewayInfo): string {
+  const parts: string[] = [];
+  if (info.manufacturer) parts.push(info.manufacturer);
+  if (info.modelName && info.modelName !== info.manufacturer) parts.push(info.modelName);
+  if (parts.length > 0) return parts.join(' ');
+  return info.friendlyName || 'UPnP IGD Router';
+}
+
+export function selectUpnpGateway(
+  candidates: UpnpGatewayInfo[],
+  expectedGatewayIp: string | null,
+  allowNonGateway = false
+): { selected: UpnpGatewayInfo | null; ignored: UpnpGatewayInfo[] } {
+  if (candidates.length === 0) {
+    return { selected: null, ignored: [] };
+  }
+  if (expectedGatewayIp) {
+    const match = candidates.find((c) => c.host === expectedGatewayIp);
+    if (match) {
+      return {
+        selected: match,
+        ignored: candidates.filter((c) => c !== match),
+      };
+    }
+    if (!allowNonGateway) {
+      return { selected: null, ignored: candidates };
+    }
+  }
+  return {
+    selected: candidates[0],
+    ignored: candidates.slice(1),
+  };
+}
+
 function extractXmlTag(xml: string, tag: string): string | null {
   const regex = new RegExp(`<(?:[\\w-]+:)?${tag}[^>]*>([^<]+)</(?:[\\w-]+:)?${tag}>`, 'i');
   const match = xml.match(regex);
@@ -65,6 +102,9 @@ async function fetchDeviceDescription(location: string): Promise<UpnpGatewayInfo
     if (!res.ok) return null;
     const xml = await res.text();
     const friendlyName = extractXmlTag(xml, 'friendlyName');
+    const manufacturer = extractXmlTag(xml, 'manufacturer');
+    const modelName = extractXmlTag(xml, 'modelName');
+    const host = new URL(location).hostname;
 
     // Locate WANCommonInterfaceConfig service block
     const serviceBlocks = xml.match(/<(?:[\w-]+:)?service>[\s\S]*?<\/(?:[\w-]+:)?service>/gi) ?? [];
@@ -79,9 +119,12 @@ async function fetchDeviceDescription(location: string): Promise<UpnpGatewayInfo
         const resolved = new URL(controlUrlRaw, location).toString();
         return {
           location,
+          host,
           controlUrl: resolved,
           serviceType,
           friendlyName,
+          manufacturer,
+          modelName,
         };
       }
     }
@@ -91,7 +134,7 @@ async function fetchDeviceDescription(location: string): Promise<UpnpGatewayInfo
   }
 }
 
-export async function discoverUpnpGateway(timeoutMs = 2500): Promise<UpnpGatewayInfo | null> {
+export async function discoverAllUpnpGateways(timeoutMs = 2500): Promise<UpnpGatewayInfo[]> {
   const locations = await new Promise<string[]>((resolve) => {
     const found = new Set<string>();
     const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true });
@@ -144,11 +187,17 @@ export async function discoverUpnpGateway(timeoutMs = 2500): Promise<UpnpGateway
     });
   });
 
-  for (const location of locations) {
-    const info = await fetchDeviceDescription(location);
-    if (info) return info;
-  }
-  return null;
+  const infos = await Promise.all(locations.map((loc) => fetchDeviceDescription(loc)));
+  return infos.filter((item): item is UpnpGatewayInfo => item !== null);
+}
+
+export async function discoverUpnpGateway(
+  timeoutMs = 2500,
+  expectedGatewayIp: string | null = null,
+  allowNonGateway = false
+): Promise<UpnpGatewayInfo | null> {
+  const all = await discoverAllUpnpGateways(timeoutMs);
+  return selectUpnpGateway(all, expectedGatewayIp, allowNonGateway).selected;
 }
 
 async function callSoapAction(
@@ -213,7 +262,9 @@ export async function readUpnpCounters(gateway: UpnpGatewayInfo): Promise<UpnpBy
 
 export class UpnpBandwidthProvider {
   private gateway: UpnpGatewayInfo | null = null;
+  private ignoredGateways: UpnpGatewayInfo[] = [];
   private lastDiscoveryAttempt = 0;
+  private lastFilterKey = '';
   private prevRx: number | null = null;
   private prevTx: number | null = null;
   private prevTs = 0;
@@ -222,19 +273,41 @@ export class UpnpBandwidthProvider {
     return this.gateway;
   }
 
-  public async poll(): Promise<{
+  public getIgnoredGateways(): UpnpGatewayInfo[] {
+    return this.ignoredGateways;
+  }
+
+  public async poll(
+    expectedGatewayIp: string | null = null,
+    allowNonGateway = false
+  ): Promise<{
     rxMbps: number;
     txMbps: number;
     linkDownMbps: number | null;
     linkUpMbps: number | null;
     deviceName: string;
+    host: string;
   } | null> {
     const now = Date.now();
+    const filterKey = `${expectedGatewayIp ?? ''}|${allowNonGateway}`;
+    if (filterKey !== this.lastFilterKey) {
+      this.lastFilterKey = filterKey;
+      this.gateway = null;
+      this.ignoredGateways = [];
+      this.lastDiscoveryAttempt = 0;
+      this.prevRx = null;
+      this.prevTx = null;
+      this.prevTs = 0;
+    }
+
     if (!this.gateway) {
       // Retry discovery at most once every 60 seconds
       if (now - this.lastDiscoveryAttempt < 60_000) return null;
       this.lastDiscoveryAttempt = now;
-      this.gateway = await discoverUpnpGateway(2500);
+      const candidates = await discoverAllUpnpGateways(2500);
+      const { selected, ignored } = selectUpnpGateway(candidates, expectedGatewayIp, allowNonGateway);
+      this.ignoredGateways = ignored;
+      this.gateway = selected;
       this.prevRx = null;
       this.prevTx = null;
       if (!this.gateway) return null;
@@ -248,7 +321,8 @@ export class UpnpBandwidthProvider {
       return null;
     }
 
-    const deviceName = this.gateway.friendlyName || 'UPnP IGD Router';
+    const deviceName = formatUpnpDeviceName(this.gateway);
+    const host = this.gateway.host;
 
     if (this.prevRx === null || this.prevTx === null || this.prevTs === 0) {
       this.prevRx = counters.rxBytes;
@@ -260,6 +334,7 @@ export class UpnpBandwidthProvider {
         linkDownMbps: counters.linkDownMbps,
         linkUpMbps: counters.linkUpMbps,
         deviceName,
+        host,
       };
     }
 
@@ -287,6 +362,7 @@ export class UpnpBandwidthProvider {
       linkDownMbps: counters.linkDownMbps,
       linkUpMbps: counters.linkUpMbps,
       deviceName,
+      host,
     };
   }
 }

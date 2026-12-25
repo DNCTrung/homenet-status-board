@@ -1,5 +1,6 @@
 export type InternetStatus = 'online' | 'degraded' | 'gateway_down' | 'wan_down';
 export type BandwidthSource = 'snmp' | 'upnp' | 'nic' | 'unavailable';
+export type BandwidthMode = 'auto' | 'nic' | 'upnp_any';
 export type ServiceType = 'icmp' | 'tcp' | 'http';
 export type AlertSeverity = 'info' | 'warning' | 'critical' | 'recovery';
 
@@ -32,6 +33,7 @@ export interface BandwidthState {
   sourceDetail: string;
   interfaceName: string | null;
   lastError: string | null;
+  ignoredUpnpDevices?: Array<{ ip: string; name: string }>;
 }
 
 export interface SpeedtestRun {
@@ -137,6 +139,9 @@ export interface AppSettings {
       to: string;
     };
   };
+  bandwidth: {
+    mode: BandwidthMode;
+  };
   snmp: {
     enabled: boolean;
     host: string;
@@ -181,6 +186,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
       from: '',
       to: '',
     },
+  },
+  bandwidth: {
+    mode: 'auto',
   },
   snmp: {
     enabled: false,

@@ -141,6 +141,11 @@ const updateSettingsSchema = z.object({
       to: z.string().trim().max(253),
     }),
   }),
+  bandwidth: z
+    .object({
+      mode: z.enum(['auto', 'nic', 'upnp_any']),
+    })
+    .default({ mode: 'auto' }),
   snmp: z.object({
     enabled: z.boolean(),
     host: z.string().trim().max(253),
@@ -574,6 +579,7 @@ export async function buildApp(svc: AppServices, serveStatic = true): Promise<Fa
             : incoming.channels.email.pass,
         },
       },
+      bandwidth: incoming.bandwidth,
       snmp: {
         ...incoming.snmp,
         community: isMaskedSecret(incoming.snmp.community)
@@ -585,6 +591,7 @@ export async function buildApp(svc: AppServices, serveStatic = true): Promise<Fa
 
     saveSettings(svc.db, next);
     svc.speedtest.reschedule();
+    void svc.bandwidth.tick();
     return { ok: true, settings: maskSettings(next) };
   });
 
