@@ -1,0 +1,26 @@
+services:
+  homenet-pulse:
+    image: ghcr.io/dnctrung/homenet-status-board:latest
+    # Nếu muốn tự build từ mã nguồn local thay vì kéo image từ GHCR, mở comment dòng dưới:
+    # build: .
+    container_name: homenet-pulse
+    restart: unless-stopped
+    # Bắt buộc trên Linux để quét ARP trong mạng LAN và nhận gói multicast UPnP SSDP từ router
+    network_mode: host
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    environment:
+      - PORT=${PORT:-3000}
+      - HOST=${HOST:-0.0.0.0}
+      - DATA_DIR=/app/data
+      - ADMIN_PIN=${ADMIN_PIN:-}
+      - GATEWAY_IP=${GATEWAY_IP:-}
+      - PING_INTERVAL_SEC=${PING_INTERVAL_SEC:-10}
+      - BANDWIDTH_INTERVAL_SEC=${BANDWIDTH_INTERVAL_SEC:-3}
+      - LAN_SCAN_INTERVAL_SEC=${LAN_SCAN_INTERVAL_SEC:-60}
+      - SPEEDTEST_INTERVAL_MIN=${SPEEDTEST_INTERVAL_MIN:-120}
+      - RETENTION_DAYS=${RETENTION_DAYS:-7}
+      - TZ=Asia/Ho_Chi_Minh
+    volumes:
+      - ./data:/app/data
