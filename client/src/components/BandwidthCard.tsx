@@ -23,6 +23,7 @@ export function BandwidthCard({ state, samples }: Props) {
   const source = state?.source ?? 'unavailable';
 
   const badgeStyles: Record<string, string> = {
+    router_api: 'border-emerald-500/35 bg-emerald-500/15 text-emerald-300',
     upnp: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
     snmp: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
     nic: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
@@ -167,7 +168,12 @@ export function BandwidthCard({ state, samples }: Props) {
 
       {source === 'nic' && (
         <p className="mt-2.5 text-[11px] text-amber-300/80">
-          Lưu ý: Đang hiển thị lưu lượng qua card mạng máy chủ (CasaOS/Linux). Để đo tổng lưu lượng toàn nhà qua NAT, hãy bật UPnP IGD hoặc SNMP v2c trên modem chính.
+          Lưu ý: Đang hiển thị lưu lượng qua card mạng máy chủ (CasaOS/Linux). Để đo tổng lưu lượng toàn nhà qua NAT, hãy bật Modem Viettel VHT ONT (PON) hoặc SNMP v2c trong Cài đặt.
+        </p>
+      )}
+      {source === 'unavailable' && state?.lastError && (
+        <p className="mt-2.5 text-[11px] text-rose-300/90">
+          Lỗi: {state.lastError}
         </p>
       )}
     </div>

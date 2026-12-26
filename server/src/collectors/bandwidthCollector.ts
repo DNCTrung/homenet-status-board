@@ -4,8 +4,10 @@ import { BandwidthSample, BandwidthState } from '../types.js';
 import { formatUpnpDeviceName, UpnpBandwidthProvider } from './providers/upnpProvider.js';
 import { SnmpBandwidthProvider } from './providers/snmpProvider.js';
 import { NicBandwidthProvider } from './providers/nicProvider.js';
+import { VhtOntBandwidthProvider } from './providers/vhtOntProvider.js';
 
 export class BandwidthCollector {
+  private readonly vhtOnt = new VhtOntBandwidthProvider();
   private readonly upnp = new UpnpBandwidthProvider();
   private readonly snmp = new SnmpBandwidthProvider();
   private readonly nic = new NicBandwidthProvider();
@@ -17,7 +19,7 @@ export class BandwidthCollector {
     current: null,
     source: 'unavailable',
     sourceLabel: 'Đang dò nguồn đo...',
-    sourceDetail: 'Đang kiểm tra UPnP IGD trên router và SNMP.',
+    sourceDetail: 'Đang kiểm tra modem chính, SNMP và UPnP IGD.',
     interfaceName: null,
     lastError: null,
   };
@@ -54,6 +56,51 @@ export class BandwidthCollector {
       const mode = settings.bandwidth?.mode ?? 'auto';
       const gatewayIp = this.getGatewayIp();
       const now = Date.now();
+
+      // Priority 0: Direct Viettel VHT ONT PON optical port counters (100% whole-home NAT)
+      if ((mode === 'auto' || mode === 'router_api') && settings.routerApi?.enabled) {
+        const ontRes = await this.vhtOnt.poll(settings.routerApi);
+        if (ontRes) {
+          this.updateSample(
+            {
+              ts: now,
+              rx_mbps: ontRes.rxMbps,
+              tx_mbps: ontRes.txMbps,
+              source: 'router_api',
+              link_down_mbps: null,
+              link_up_mbps: null,
+            },
+            'Viettel VHT ONT (PON)',
+            `Đọc trực tiếp cổng quang PON từ modem chính ${ontRes.host} — đo 100% tổng băng thông cả nhà qua NAT.`,
+            'PON',
+            null,
+            []
+          );
+          return;
+        }
+
+        if (mode === 'router_api') {
+          this.state = {
+            current: {
+              ts: now,
+              rx_mbps: 0,
+              tx_mbps: 0,
+              source: 'unavailable',
+              link_down_mbps: null,
+              link_up_mbps: null,
+            },
+            source: 'unavailable',
+            sourceLabel: 'Modem Viettel mất kết nối',
+            sourceDetail: 'Không đọc được bộ đếm cổng quang PON từ modem Viettel VHT ONT.',
+            interfaceName: null,
+            lastError:
+              this.vhtOnt.getLastError() ||
+              'Kiểm tra lại IP, tài khoản, mật khẩu modem trong Cài đặt → Băng thông Router.',
+          };
+          this.onSample(this.state);
+          return;
+        }
+      }
 
       if (mode !== 'nic') {
         // Priority 1: SNMP if explicitly enabled by user
@@ -143,7 +190,7 @@ export class BandwidthCollector {
           `NIC Máy chủ (${nicRes.interfaceName})`,
           detail,
           nicRes.interfaceName,
-          null,
+          settings.routerApi?.enabled ? this.vhtOnt.getLastError() : null,
           ignoredDevices
         );
         return;
@@ -154,7 +201,7 @@ export class BandwidthCollector {
         process.platform === 'linux'
           ? ignoredDevices.length > 0
             ? `Modem chính (${gatewayIp ?? 'gateway'}) đang tắt UPnP/SNMP — đã bỏ qua UPnP phụ ${ignoredText}.`
-            : 'Modem nhà mạng đang tắt UPnP IGD và SNMP. Vào Cài đặt → Băng thông Router để cấu hình SNMP.'
+            : 'Modem nhà mạng đang tắt UPnP IGD và SNMP. Vào Cài đặt → Băng thông Router để cấu hình Modem Viettel hoặc SNMP.'
           : ignoredDevices.length > 0
             ? `Modem chính (${gatewayIp ?? 'gateway'}) không mở UPnP/SNMP — đã bỏ qua UPnP phụ ${ignoredText} vì không phải Gateway chính.`
             : 'Router không phản hồi UPnP IGD (chế độ dev Windows không đọc /proc/net/dev). Chạy `npm run probe-router` để kiểm tra chi tiết.';
@@ -172,7 +219,9 @@ export class BandwidthCollector {
         sourceLabel: 'Chưa có nguồn đo tổng',
         sourceDetail: unavailableDetail,
         interfaceName: null,
-        lastError: settings.snmp.enabled ? 'SNMP không phản hồi' : null,
+        lastError:
+          (settings.routerApi?.enabled ? this.vhtOnt.getLastError() : null) ||
+          (settings.snmp.enabled ? 'SNMP không phản hồi' : null),
         ignoredUpnpDevices: ignoredDevices,
       };
       this.onSample(this.state);

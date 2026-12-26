@@ -117,13 +117,24 @@ describe('Fastify REST API', () => {
           ...DEFAULT_SETTINGS.channels,
           telegram: { enabled: true, botToken: '123456:ABCDEF_SECRET_9876', chatId: '1001' },
         },
+        routerApi: {
+          enabled: true,
+          type: 'viettel_vht',
+          host: '192.168.1.1',
+          port: 443,
+          useHttps: true,
+          username: 'admin',
+          password: 'MY_SUPER_MODEM_PASS',
+        },
       },
     });
     expect(put1.statusCode).toBe(200);
     expect(put1.json().settings.channels.telegram.botToken).toContain(SECRET_MASK);
     expect(put1.json().settings.channels.telegram.botToken).not.toContain('ABCDEF_SECRET');
+    expect(put1.json().settings.routerApi.password).toContain(SECRET_MASK);
+    expect(put1.json().settings.routerApi.password).not.toContain('MY_SUPER_MODEM_PASS');
 
-    // Save again sending masked token back
+    // Save again sending masked token & modem password back
     const get1 = await app.inject({ method: 'GET', url: '/api/settings' });
     const maskedSettings = get1.json().settings;
     const put2 = await app.inject({
@@ -134,9 +145,10 @@ describe('Fastify REST API', () => {
     });
     expect(put2.statusCode).toBe(200);
 
-    // Underlying DB value must remain the original secret
+    // Underlying DB value must remain the original secrets
     const row = db.get<{ value: string }>("SELECT value FROM settings WHERE key = 'app_settings'");
     expect(row?.value).toContain('123456:ABCDEF_SECRET_9876');
+    expect(row?.value).toContain('MY_SUPER_MODEM_PASS');
   });
 
   it('returns 502 with error details when POST /api/metrics/speedtest/run fails', async () => {

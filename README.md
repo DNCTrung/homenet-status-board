@@ -5,10 +5,11 @@
 ## Tính năng chính
 
 - **Phân biệt lỗi Router vs lỗi Nhà mạng (ISP):** Ping song song Default Gateway và `1.1.1.1` / `8.8.8.8`, kèm Jitter, Packet Loss, DNS Lookup và Public IP.
-- **Băng thông thời gian thực (3 tầng tự động):**
-  1. **Tầng 1 — UPnP IGD:** Tự động dò qua multicast SSDP, đọc tổng lưu lượng Down/Up trực tiếp từ modem/router mà **không cần mật khẩu router**.
-  2. **Tầng 2 — SNMP v2c:** Hỗ trợ cấu hình trong *Cài đặt → Băng thông Router* nếu modem mở SNMP hoặc có router phụ (OpenWrt, MikroTik, ASUS).
-  3. **Tầng 3 — NIC Host (Dự phòng):** Trên Linux, tự đọc lưu lượng card mạng máy chủ nếu modem khóa cả UPnP và SNMP.
+- **Băng thông thời gian thực (4 tầng tự động):**
+  1. **Tầng 0 — Modem Viettel VHT ONT (Cổng quang PON):** Đọc bộ đếm 64-bit `rx_bytes_pon` / `tx_bytes_pon` trực tiếp từ `/cgi-bin/get-sta-statistics.cgi?a=6&a=undefined` (tùy chọn bật trong *Cài đặt → Băng thông Router*), đo **chính xác 100% tổng băng thông cả nhà qua NAT** kể cả khi modem tắt UPnP & SNMP.
+  2. **Tầng 1 — SNMP v2c:** Hỗ trợ cấu hình trong *Cài đặt → Băng thông Router* nếu modem mở SNMP hoặc có router phụ (OpenWrt, MikroTik, ASUS).
+  3. **Tầng 2 — UPnP IGD:** Tự động dò qua multicast SSDP (chỉ khớp đúng IP Gateway chính ở chế độ Tự động để tránh bắt nhầm cục Mesh phụ).
+  4. **Tầng 3 — NIC Host (Dự phòng):** Trên Linux/CasaOS, tự đọc lưu lượng card mạng máy chủ nếu chưa bật nguồn nào trên router.
 - **Speedtest định kỳ & theo yêu cầu:** Đo Download / Upload / Ping / Jitter qua Cloudflare HTTP (không cần cài binary ngoài).
 - **Quét thiết bị LAN & phát hiện thiết bị lạ:** Theo dõi theo địa chỉ MAC, nhận diện hãng sản xuất (OUI offline), gắn tên thân thiện, đánh dấu *Thiết bị quan trọng* để cảnh báo khi offline.
 - **Giám sát dịch vụ nội bộ:** Camera IP (RTSP `:554`), NAS (SMB `:445`), Home Assistant (`:8123`), Wi-Fi Mesh với thanh **Heartbeat 45 ô màu** và tỷ lệ Uptime 24h / 7 ngày / 30 ngày.

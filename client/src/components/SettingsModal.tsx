@@ -25,6 +25,7 @@ export function SettingsModal({
   const [unlocked, setUnlocked] = useState(!adminPinRequired || Boolean(adminPin));
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
+  const [testingRouter, setTestingRouter] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
@@ -72,6 +73,26 @@ export function SettingsModal({
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleTestRouter = async () => {
+    if (!settings?.routerApi) return;
+    setTestingRouter(true);
+    setFeedback(null);
+    try {
+      const res = await apiFetch<{ ok: boolean; message: string }>('/api/settings/test-router', {
+        method: 'POST',
+        body: JSON.stringify(settings.routerApi),
+      });
+      setFeedback({ type: 'ok', text: res.message });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Kết nối modem thất bại',
+      });
+    } finally {
+      setTestingRouter(false);
     }
   };
 
@@ -466,8 +487,8 @@ export function SettingsModal({
 
               {tab === 'snmp' && (
                 <div className="space-y-4">
-                  <div className="rounded-xl border border-sky-500/25 bg-sky-950/20 p-3.5 text-xs text-sky-200 leading-relaxed">
-                    Ở chế độ <strong>Tự động</strong>, hệ thống chỉ nhận <strong>UPnP IGD</strong> nếu khớp đúng IP Gateway chính (bỏ qua các cục Mesh/AP phụ) rồi tự fallback sang <strong>NIC máy chủ (CasaOS / Linux)</strong> nếu modem chính tắt UPnP/SNMP.
+                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-950/20 p-3.5 text-xs text-emerald-200 leading-relaxed">
+                    Khuyên dùng cho modem nhà mạng <strong>Viettel VHT ONT</strong> (tắt UPnP/SNMP): bật mục đọc <strong>cổng quang PON</strong> bên dưới để đo <strong>chính xác 100% tổng băng thông cả nhà qua NAT</strong>. Mật khẩu chỉ lưu cục bộ trong SQLite trên máy chủ của bạn.
                   </div>
 
                   <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2.5">
@@ -480,14 +501,17 @@ export function SettingsModal({
                         setSettings({
                           ...settings,
                           bandwidth: {
-                            mode: e.target.value as 'auto' | 'nic' | 'upnp_any',
+                            mode: e.target.value as 'auto' | 'router_api' | 'nic' | 'upnp_any',
                           },
                         })
                       }
-                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-sky-500 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
                     >
                       <option value="auto">
-                        Tự động (Khuyên dùng): SNMP → UPnP khớp Gateway chính → NIC máy chủ
+                        Tự động (Khuyên dùng): Modem Viettel PON → SNMP → UPnP Gateway → NIC
+                      </option>
+                      <option value="router_api">
+                        Chỉ đo từ Modem Viettel VHT ONT (Cổng quang PON)
                       </option>
                       <option value="nic">
                         Chỉ đo card mạng máy chủ (NIC Linux / CasaOS)
@@ -496,6 +520,162 @@ export function SettingsModal({
                         Cho phép UPnP bất kỳ trong LAN (kể cả thiết bị khác IP Gateway)
                       </option>
                     </select>
+                  </div>
+
+                  {/* Viettel VHT ONT (PON Optical Port) */}
+                  <div className="rounded-xl border border-emerald-500/30 bg-slate-950/70 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="flex items-center gap-2 text-sm font-medium text-white cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.routerApi?.enabled ?? false}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              routerApi: {
+                                type: 'viettel_vht',
+                                host: settings.routerApi?.host ?? '192.168.1.1',
+                                port: settings.routerApi?.port ?? 443,
+                                useHttps: settings.routerApi?.useHttps ?? true,
+                                username: settings.routerApi?.username ?? 'admin',
+                                password: settings.routerApi?.password ?? '',
+                                enabled: e.target.checked,
+                              },
+                            })
+                          }
+                          className="h-4 w-4 accent-emerald-500"
+                        />
+                        Modem Viettel VHT ONT (Cổng quang PON)
+                      </label>
+                      <button
+                        type="button"
+                        disabled={testingRouter}
+                        onClick={() => void handleTestRouter()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
+                      >
+                        <Check className="h-3 w-3" />
+                        {testingRouter ? 'Đang kiểm tra...' : 'Kiểm tra kết nối'}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="text-[11px] text-slate-300">IP Modem chính</label>
+                        <input
+                          placeholder="192.168.1.1"
+                          value={settings.routerApi?.host ?? '192.168.1.1'}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              routerApi: {
+                                enabled: settings.routerApi?.enabled ?? false,
+                                type: 'viettel_vht',
+                                host: e.target.value,
+                                port: settings.routerApi?.port ?? 443,
+                                useHttps: settings.routerApi?.useHttps ?? true,
+                                username: settings.routerApi?.username ?? 'admin',
+                                password: settings.routerApi?.password ?? '',
+                              },
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono-num text-xs text-white focus:border-emerald-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-slate-300">Cổng (Port)</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={65535}
+                          value={settings.routerApi?.port ?? 443}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              routerApi: {
+                                enabled: settings.routerApi?.enabled ?? false,
+                                type: 'viettel_vht',
+                                host: settings.routerApi?.host ?? '192.168.1.1',
+                                port: Number.parseInt(e.target.value, 10) || 443,
+                                useHttps: settings.routerApi?.useHttps ?? true,
+                                username: settings.routerApi?.username ?? 'admin',
+                                password: settings.routerApi?.password ?? '',
+                              },
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono-num text-xs text-white focus:border-emerald-500 focus:outline-none"
+                        />
+                      </div>
+                      <label className="flex items-end pb-2 gap-2 text-xs text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={settings.routerApi?.useHttps ?? true}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              routerApi: {
+                                enabled: settings.routerApi?.enabled ?? false,
+                                type: 'viettel_vht',
+                                host: settings.routerApi?.host ?? '192.168.1.1',
+                                port: e.target.checked ? 443 : 80,
+                                useHttps: e.target.checked,
+                                username: settings.routerApi?.username ?? 'admin',
+                                password: settings.routerApi?.password ?? '',
+                              },
+                            })
+                          }
+                          className="h-4 w-4 accent-emerald-500"
+                        />
+                        Dùng HTTPS (tự bỏ qua SSL tự ký)
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[11px] text-slate-300">Tài khoản modem</label>
+                        <input
+                          placeholder="admin"
+                          value={settings.routerApi?.username ?? 'admin'}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              routerApi: {
+                                enabled: settings.routerApi?.enabled ?? false,
+                                type: 'viettel_vht',
+                                host: settings.routerApi?.host ?? '192.168.1.1',
+                                port: settings.routerApi?.port ?? 443,
+                                useHttps: settings.routerApi?.useHttps ?? true,
+                                username: e.target.value,
+                                password: settings.routerApi?.password ?? '',
+                              },
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-slate-300">Mật khẩu modem</label>
+                        <input
+                          type="password"
+                          placeholder="Nhập mật khẩu đăng nhập modem"
+                          value={settings.routerApi?.password ?? ''}
+                          onChange={(e) =>
+                            setSettings({
+                              ...settings,
+                              routerApi: {
+                                enabled: settings.routerApi?.enabled ?? false,
+                                type: 'viettel_vht',
+                                host: settings.routerApi?.host ?? '192.168.1.1',
+                                port: settings.routerApi?.port ?? 443,
+                                useHttps: settings.routerApi?.useHttps ?? true,
+                                username: settings.routerApi?.username ?? 'admin',
+                                password: e.target.value,
+                              },
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
                   </div>
 
                   <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 cursor-pointer">

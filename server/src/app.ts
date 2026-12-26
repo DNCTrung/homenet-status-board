@@ -24,6 +24,7 @@ import { BandwidthCollector } from './collectors/bandwidthCollector.js';
 import { SpeedtestCollector } from './collectors/speedtestCollector.js';
 import { LanScanner } from './collectors/lanScanner.js';
 import { ServiceMonitor } from './collectors/serviceMonitor.js';
+import { testVhtOntConnection } from './collectors/providers/vhtOntProvider.js';
 import { AlertManager } from './alerts/alertManager.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -143,9 +144,28 @@ const updateSettingsSchema = z.object({
   }),
   bandwidth: z
     .object({
-      mode: z.enum(['auto', 'nic', 'upnp_any']),
+      mode: z.enum(['auto', 'router_api', 'nic', 'upnp_any']),
     })
     .default({ mode: 'auto' }),
+  routerApi: z
+    .object({
+      enabled: z.boolean(),
+      type: z.enum(['viettel_vht']).default('viettel_vht'),
+      host: z.string().trim().max(253),
+      port: z.number().int().min(1).max(65535),
+      useHttps: z.boolean(),
+      username: z.string().trim().max(64),
+      password: z.string().max(128),
+    })
+    .default({
+      enabled: false,
+      type: 'viettel_vht',
+      host: '192.168.1.1',
+      port: 443,
+      useHttps: true,
+      username: 'admin',
+      password: '',
+    }),
   snmp: z.object({
     enabled: z.boolean(),
     host: z.string().trim().max(253),
@@ -173,6 +193,10 @@ function maskSettings(settings: AppSettings): AppSettings {
         ...settings.channels.email,
         pass: maskSecret(settings.channels.email.pass),
       },
+    },
+    routerApi: {
+      ...settings.routerApi,
+      password: maskSecret(settings.routerApi.password),
     },
     snmp: {
       ...settings.snmp,
@@ -549,6 +573,13 @@ export async function buildApp(svc: AppServices, serveStatic = true): Promise<Fa
     const existing = getSettings(svc.db, svc.config.speedtestIntervalMin);
     const incoming = parsed.data;
 
+    if (incoming.routerApi.enabled && incoming.routerApi.host) {
+      const hostCheck = hostOrIpSchema.safeParse(incoming.routerApi.host);
+      if (!hostCheck.success) {
+        return reply.code(400).send({ error: 'Địa chỉ IP modem Viettel không hợp lệ' });
+      }
+    }
+
     if (incoming.snmp.enabled && incoming.snmp.host) {
       const hostCheck = hostOrIpSchema.safeParse(incoming.snmp.host);
       if (!hostCheck.success) {
@@ -580,6 +611,12 @@ export async function buildApp(svc: AppServices, serveStatic = true): Promise<Fa
         },
       },
       bandwidth: incoming.bandwidth,
+      routerApi: {
+        ...incoming.routerApi,
+        password: isMaskedSecret(incoming.routerApi.password)
+          ? existing.routerApi.password
+          : incoming.routerApi.password,
+      },
       snmp: {
         ...incoming.snmp,
         community: isMaskedSecret(incoming.snmp.community)
@@ -593,6 +630,49 @@ export async function buildApp(svc: AppServices, serveStatic = true): Promise<Fa
     svc.speedtest.reschedule();
     void svc.bandwidth.tick();
     return { ok: true, settings: maskSettings(next) };
+  });
+
+  app.post('/api/settings/test-router', { preHandler: requirePin }, async (req, reply) => {
+    const schema = z.object({
+      host: z.string().trim().min(1).max(253),
+      port: z.number().int().min(1).max(65535).default(443),
+      useHttps: z.boolean().default(true),
+      username: z.string().trim().min(1).max(64),
+      password: z.string().max(128),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ ok: false, error: 'Thông tin kết nối modem không hợp lệ.' });
+    }
+    const hostCheck = hostOrIpSchema.safeParse(parsed.data.host);
+    if (!hostCheck.success) {
+      return reply.code(400).send({ ok: false, error: 'Địa chỉ IP modem không hợp lệ.' });
+    }
+    const existing = getSettings(svc.db, svc.config.speedtestIntervalMin);
+    const resolvedPassword = isMaskedSecret(parsed.data.password)
+      ? existing.routerApi.password
+      : parsed.data.password;
+
+    const result = await testVhtOntConnection({
+      enabled: true,
+      type: 'viettel_vht',
+      host: parsed.data.host,
+      port: parsed.data.port,
+      useHttps: parsed.data.useHttps,
+      username: parsed.data.username,
+      password: resolvedPassword,
+    });
+    if (!result.ok) {
+      return reply.code(400).send(result);
+    }
+    const rxGb = ((result.rxBytes ?? 0) / 1024 ** 3).toFixed(2);
+    const txGb = ((result.txBytes ?? 0) / 1024 ** 3).toFixed(2);
+    return {
+      ok: true,
+      rxGb,
+      txGb,
+      message: `Kết nối thành công! Cổng quang PON hiện tại: RX ${rxGb} GB | TX ${txGb} GB`,
+    };
   });
 
   app.post('/api/settings/test-channel', { preHandler: requirePin }, async (req, reply) => {

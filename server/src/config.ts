@@ -55,6 +55,7 @@ function deepMergeSettings(base: AppSettings, partial: Partial<AppSettings>): Ap
       email: { ...base.channels.email, ...(partial.channels?.email ?? {}) },
     },
     bandwidth: { ...base.bandwidth, ...(partial.bandwidth ?? {}) },
+    routerApi: { ...base.routerApi, ...(partial.routerApi ?? {}) },
     snmp: { ...base.snmp, ...(partial.snmp ?? {}) },
     speedtest: { ...base.speedtest, ...(partial.speedtest ?? {}) },
   };

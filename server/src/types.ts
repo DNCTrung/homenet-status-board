@@ -1,6 +1,6 @@
 export type InternetStatus = 'online' | 'degraded' | 'gateway_down' | 'wan_down';
-export type BandwidthSource = 'snmp' | 'upnp' | 'nic' | 'unavailable';
-export type BandwidthMode = 'auto' | 'nic' | 'upnp_any';
+export type BandwidthSource = 'router_api' | 'snmp' | 'upnp' | 'nic' | 'unavailable';
+export type BandwidthMode = 'auto' | 'router_api' | 'nic' | 'upnp_any';
 export type ServiceType = 'icmp' | 'tcp' | 'http';
 export type AlertSeverity = 'info' | 'warning' | 'critical' | 'recovery';
 
@@ -142,6 +142,15 @@ export interface AppSettings {
   bandwidth: {
     mode: BandwidthMode;
   };
+  routerApi: {
+    enabled: boolean;
+    type: 'viettel_vht';
+    host: string;
+    port: number;
+    useHttps: boolean;
+    username: string;
+    password: string;
+  };
   snmp: {
     enabled: boolean;
     host: string;
@@ -189,6 +198,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   bandwidth: {
     mode: 'auto',
+  },
+  routerApi: {
+    enabled: false,
+    type: 'viettel_vht',
+    host: '192.168.1.1',
+    port: 443,
+    useHttps: true,
+    username: 'admin',
+    password: '',
   },
   snmp: {
     enabled: false,
